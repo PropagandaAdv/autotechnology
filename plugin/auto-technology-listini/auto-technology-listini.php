@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: Auto Technology - Listini per cliente
- * Description: Assegna a ogni cliente uno dei listini importati da Danea Easyfatt e mostra il prezzo netto, con il listino pieno barrato.
- * Version: 1.0.0
+ * Description: Assegna a ogni cliente uno dei listini importati da Danea Easyfatt e mostra il prezzo predefinito barrato in rosso accanto al prezzo del cliente.
+ * Version: 1.1.0
  * Author: Propaganda Adv
  * Requires Plugins: woocommerce
  * Requires PHP: 7.4
@@ -10,8 +10,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-const ATL_USER_KEY    = 'atl_listino';
-const ATL_FULL_OPTION = 'atl_listino_pieno';
+const ATL_USER_KEY = 'atl_listino';
 
 /** Listino assegnato all'utente corrente (1-9), 0 se nessuno. */
 function atl_user_listino() {
@@ -42,62 +41,48 @@ function atl_filter_price( $price, $product ) {
 	return null === $net ? $price : $net;
 }
 
-/** Listino pieno (quello barrato): solo se configurato e più alto del netto. */
-function atl_filter_regular( $price, $product ) {
-	if ( ! atl_active() ) {
-		return $price;
-	}
-	$net = atl_price( $product, atl_user_listino() );
-	if ( null === $net ) {
-		return $price;
-	}
-	$full_list = absint( get_option( ATL_FULL_OPTION, 0 ) );
-	$full      = $full_list ? atl_price( $product, $full_list ) : null;
-	return null !== $full && (float) $full > (float) $net ? $full : $net;
+foreach ( array( 'woocommerce_product_get_price', 'woocommerce_product_variation_get_price', 'woocommerce_variation_prices_price' ) as $atl_hook ) {
+	add_filter( $atl_hook, 'atl_filter_price', 99, 2 );
 }
-
-/** Sconto = netto del cliente, solo quando è più basso del listino pieno. */
-function atl_filter_sale( $price, $product ) {
-	if ( ! atl_active() ) {
-		return $price;
-	}
-	$net = atl_price( $product, atl_user_listino() );
-	if ( null === $net ) {
-		return $price;
-	}
-	return (float) atl_filter_regular( $price, $product ) > (float) $net ? $net : '';
-}
-
-foreach ( array( 'woocommerce_product_get_', 'woocommerce_product_variation_get_' ) as $atl_prefix ) {
-	add_filter( $atl_prefix . 'price', 'atl_filter_price', 99, 2 );
-	add_filter( $atl_prefix . 'regular_price', 'atl_filter_regular', 99, 2 );
-	add_filter( $atl_prefix . 'sale_price', 'atl_filter_sale', 99, 2 );
-}
-add_filter( 'woocommerce_variation_prices_price', 'atl_filter_price', 99, 2 );
-add_filter( 'woocommerce_variation_prices_regular_price', 'atl_filter_regular', 99, 2 );
-add_filter( 'woocommerce_variation_prices_sale_price', 'atl_filter_sale', 99, 2 );
 add_filter(
 	'woocommerce_get_variation_prices_hash',
 	function ( $hash ) {
-		$hash[] = atl_active() ? atl_user_listino() . '-' . get_option( ATL_FULL_OPTION, 0 ) : 0;
+		$hash[] = atl_active() ? atl_user_listino() : 0;
 		return $hash;
 	}
 );
 
-// Il netto dedicato non è una promozione: niente etichetta "In offerta".
+/**
+ * Prezzo predefinito del sito barrato in rosso e, di fianco, quello del listino del cliente.
+ * Il prezzo predefinito resta il "prezzo di listino" di WooCommerce, quindi anche il carrello lo barra.
+ */
 add_filter(
-	'woocommerce_sale_flash',
-	function ( $html ) {
-		return atl_active() ? '' : $html;
+	'woocommerce_get_price_html',
+	function ( $html, $product ) {
+		if ( ! atl_active() ) {
+			return $html;
+		}
+		$net     = atl_price( $product, atl_user_listino() );
+		$default = $product->get_price( 'edit' );
+		if ( null === $net || '' === $default ) {
+			return $html;
+		}
+		$old = wc_get_price_to_display( $product, array( 'price' => (float) $default ) );
+		$new = wc_get_price_to_display( $product, array( 'price' => (float) $net ) );
+		if ( wc_price( $old ) === wc_price( $new ) ) {
+			return $html;
+		}
+		return '<del class="atl-old">' . wc_price( $old ) . '</del> <ins class="atl-new">' . wc_price( $new ) . '</ins>' . $product->get_price_suffix( $net );
 	},
-	99
+	99,
+	2
 );
 
 add_action(
 	'wp_head',
 	function () {
 		if ( atl_active() ) {
-			echo '<style>.price del,.price del .amount,.wc-block-components-product-price del{color:#c00!important;opacity:1}.price ins{text-decoration:none;font-weight:700}</style>';
+			echo '<style>del.atl-old,del.atl-old .amount,.wc-block-cart del,.wc-block-checkout del,.wc-block-components-product-price del{color:#c00!important;opacity:1!important;text-decoration:line-through!important;text-decoration-color:#c00!important}del.atl-old{margin-right:.5em}ins.atl-new{text-decoration:none!important;background:none!important;color:inherit;font:inherit}</style>';
 		}
 	}
 );
@@ -161,34 +146,6 @@ add_filter(
 	},
 	10,
 	3
-);
-
-/* Quale listino è il "pieno" da barrare: WooCommerce > Impostazioni > Prodotti. */
-add_filter(
-	'woocommerce_products_general_settings',
-	function ( $settings ) {
-		$choices = array( 0 => 'Nessuno (niente prezzo barrato)' );
-		for ( $i = 1; $i <= 9; $i++ ) {
-			$choices[ $i ] = 'Listino ' . $i;
-		}
-		$settings[] = array(
-			'type'  => 'title',
-			'id'    => 'atl_section',
-			'title' => 'Listini per cliente',
-		);
-		$settings[] = array(
-			'type'    => 'select',
-			'id'      => ATL_FULL_OPTION,
-			'title'   => 'Listino pieno da barrare',
-			'options' => $choices,
-			'default' => 0,
-		);
-		$settings[] = array(
-			'type' => 'sectionend',
-			'id'   => 'atl_section',
-		);
-		return $settings;
-	}
 );
 
 /* Annota sull'ordine il listino usato. */
