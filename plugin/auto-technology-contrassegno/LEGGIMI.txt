@@ -1,0 +1,19 @@
+Supplemento contrassegno - Auto Technology
+
+INSTALLARE
+Plugin > Aggiungi nuovo > Carica plugin > auto-technology-contrassegno.zip > Attiva.
+Dopo l'attivazione il supplemento è spento.
+
+CAMBIARE L'IMPORTO
+1. WooCommerce > Contrassegno.
+2. Spunta "Attiva", scegli il tipo e scrivi l'importo (la virgola va bene).
+3. Salva. Vale subito per i nuovi ordini; quelli già fatti non cambiano.
+
+DISATTIVARE
+- Solo il supplemento: togli la spunta "Attiva" e salva.
+- Tutto il plugin: Plugin > Disattiva. Il pagamento alla consegna torna com'era.
+  Cancellando il plugin si eliminano anche le sue impostazioni.
+
+EASYFATT
+raneri-danea somma il supplemento alle spese di spedizione e ne aggiunge il nome
+al titolo della spedizione. Se cambi l'etichetta, cambia anche lì.
